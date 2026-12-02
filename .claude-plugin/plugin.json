@@ -1,0 +1,12 @@
+{
+  "name": "hpc-experiments",
+  "version": "0.1.0",
+  "description": "Claude Code skills and a supervisor for running ML experiment sweeps on SLURM clusters and GPU workstations: scripts handle the mechanical events, the model is called only for judgment.",
+  "author": {
+    "name": "Timo Klein and Andrii Shkabrii"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/research-tooling/hpc-experiments",
+  "homepage": "https://github.com/research-tooling/hpc-experiments#readme",
+  "keywords": ["hpc", "slurm", "ml", "gpu", "experiments", "sweeps"]
+}

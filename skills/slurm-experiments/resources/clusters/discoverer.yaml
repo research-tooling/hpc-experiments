@@ -1,0 +1,200 @@
+# Discoverer+ GPU (EuroHPC, Sofia Tech Park, Bulgaria): public recipe for the slurm-experiments skill.
+# Source: https://docs.discoverer.bg/
+#
+# Before the first launch: replace YOUR-PROJECT with your SLURM account (here it is also the name of
+# your project QOS), fill both allocation_* keys with your grant, and define the ssh alias named in
+# ssh_host. `# [user]` marks a key tied to your own account, grant or ssh setup; `# [our-default]`
+# marks a default this skill chose, not a site limit (resources/cluster-variants.md).
+#
+# Detection on a login node, in order: $SLURM_CLUSTER_NAME == "discoverer" (set inside jobs), the
+# hostname against login_nodes_regex, then the detect_* key below.
+#
+# The login node is for submission and monitoring only, and is also banned for environment builds
+# (notes INSTALLS). Login and compute nodes have internet, so wandb runs live.
+
+name: discoverer
+display_name: "Discoverer+ GPU (EuroHPC)"
+
+# Account == project QOS name on this site.
+# [user]
+account_default: YOUR-PROJECT
+# [user]
+account_alternatives: []
+
+# `common` is the only GPU partition and is Default=YES. DefaultTime is 15 min: always set --time.
+partition_default: common
+partition_alternatives: []
+
+# The project QOS (named like the account) is also the account's DefaultQOS. It carries the
+# GrpTRESMins budget, the MaxWall and Flags=DenyOnLimit,NoDecay, plus QOSMinGRES (notes QOS).
+# [user]
+qos_default: YOUR-PROJECT
+qos_alternatives: [2cpu-single-host]
+
+# Nodes are shared (OverSubscribe=FORCE:4, per-GPU allocation): a --gres=gpu:1 request gets one GPU
+# and SLURM packs other jobs onto the node's remaining GPUs. One GPU per array task, no whole-node
+# packing, no srun --exact (node_exclusive omitted == false). Billing is TRES-weighted, not per node:
+# see the `billing:` block and notes BILLING.
+
+default_exclude: ""                # two GPU nodes only: excluding either halves the pool
+# [user]
+default_chdir: "/valhalla/projects/{account}/"
+
+# The single login node reports exactly `login-plus` (no domain). Anchored on both ends.
+login_nodes_regex: '^login-plus$'
+
+# Define this alias in ~/.ssh/config: HostName login-plus.discoverer.bg, your User and IdentityFile.
+# Use the alias: it carries user, key and port.
+# [user]
+ssh_host: discoverer
+ssh_port: 22
+
+# Recognized on its login node when /valhalla/projects exists (the quota tool is behind Lmod, not
+# on PATH).
+detect_dir: /valhalla/projects
+
+# Both online: live wandb is fine, no offline block needed.
+internet:
+  login: true
+  compute: true
+
+# [user] A directory with pre-staged datasets, if your projects use one; $HOME's 2 GB quota cannot
+# hold datasets, so put it under /valhalla/projects/{account}/.
+dataset_dir: null
+
+# Hard cap from the project QOS (MaxWall=04:00:00 with DenyOnLimit on a development-access project:
+# a longer --time is REJECTED at submission, not truncated). Training longer than that must
+# checkpoint and resubmit. Partition MaxTime is UNLIMITED; the QOS governs. Check yours with
+# `sacctmgr show qos YOUR-PROJECT format=Name,MaxWall`.
+wallclock_max_hours: 4
+# [our-default]
+wallclock_default_hours: 4
+
+# 16 threads stay below the 28-thread fair share per GPU; the CPU term (0.57) vanishes under the
+# billing floor, so memory is the bill (notes BILLING).
+# [our-default]
+cpus_per_task_default: 16
+# [our-default]
+mem_default: "64G"                 # deliberately lean: --mem is about 97% of the bill (notes BILLING)
+
+# [our-default]
+soft_concurrent_gpu_max: null      # professionally administered: the GrpTRESMins budget gate is the only brake
+
+# Per-user submit cap of the project QOS (8 is a common value).
+# Check yours with `sacctmgr show qos YOUR-PROJECT format=Name,MaxSubmitPU,MaxJobsPU`. SLURM counts every
+# array task as a submitted job, pending and running, so a larger array is rejected outright: the
+# tick submits in waves of at most (cap - my live jobs). A %MAX throttle cannot substitute, it limits
+# how many run, not how many are submitted. With MaxJobsPerUser=4 running, QOSMaxJobsPerUserLimit is
+# the normal pending reason. The `2cpu-single-host` QOS allows 4 submitted / 2 running.
+max_submit_jobs: 8
+
+# Quota via `accountcheck` (JSON), parsed by lib.sh::discoverer_accountcheck. accountcheck lives
+# behind Lmod: `module` is undefined in a non-login subprocess shell, so quota_command_shell makes
+# quota.sh run the whole string through `bash -lc`. quota.sh fills {account} from --account
+# (validated against ^[A-Za-z0-9._-]+$ first). The accounting database lags up to 5 min, harmless
+# because the gate runs before submission.
+quota_command: "module load accountcheck && accountcheck {account} --json"
+quota_parser: "discoverer_accountcheck"
+quota_command_shell: true
+quota_unit: "billing-hours"        # the QUOTA_*_NODE_HOURS keys carry billing-hours here
+
+# Your grant's two ceilings: the project QOS GrpTRESMins on billing and on gres/gpu, in minutes
+# (`sacctmgr show qos YOUR-PROJECT format=Name,GrpTRESMins`); write them here in hours.
+# remaining = ceiling - used (lib.sh::discoverer_accountcheck).
+# [user]
+allocation_billing_hours:
+  YOUR-PROJECT: null               # your grant's limit
+allocation_gpu_hours:
+  YOUR-PROJECT: null               # your grant's limit
+
+# TRES billing weights, from `scontrol show partition common`:
+#   TRESBillingWeights=CPU=0.035714286,Mem=0.25G,GRES/gpu=1.0
+# PriorityFlags is empty, so billing = SUM of the weighted TRES (not MAX_TRES).
+# B [units/min] = threads*per_thread + memGB*per_gb + gpus*per_gpu   (ALLOCATED, not used)
+# Flat scalars, one level deep, so yaml_scalar / cluster_yaml_get can read them.
+billing:
+  per_thread: 0.035714286
+  per_gb: 0.25
+  per_gpu: 1.0
+  fair_share_threads: 28           # 224 threads / 8 GPUs
+  fair_share_gb: 252               # about 2015 GB / 8 GPUs
+  # [user]
+  fair_share_rate: null            # your grant's limit: allocation_billing_hours / allocation_gpu_hours,
+                                   # the rate at which both counters run out together. The hardware fair
+                                   # share (28*0.035714286 + 252*0.25 + 1) is about 64.9.
+
+# Put the uv cache under /valhalla/projects/{account}/ (export UV_CACHE_DIR in ~/.bashrc); it is the
+# build job's {UV_CACHE} (sbatch-templates.md, *Environment build job*). Call the static uv binary in
+# ~/.local/bin by absolute path.
+env_strategy: uv
+
+# nodes = partition size; cpus_per_node/ram_gb = per-node budget for packing (setup.md 2.2b).
+# Two DGX nodes; one H200 may be re-typed under a separate GRES name that --gres=gpu:N never draws
+# from, so check the schedulable GPU count with `sinfo -p common -o "%N %G"`.
+gpu_types_per_node:
+  common: {gpus: 8, model: H200, vram_gb: 141, owner: shared, nodes: 2, cpus_per_node: 224, ram_gb: 2015, note: "224 logical threads; RealMemory 2063425M; OverSubscribe=FORCE:4"}
+
+constraint_aliases: {}             # single GPU type
+
+# [user]
+account_to_partition_hint:
+  YOUR-PROJECT: common
+
+notes: |
+  BILLING: cost is a per-minute weighted SUM of ALLOCATED resources (not consumed):
+  B = threads*0.035714286 + memGB*0.25 + gpus*1.0. At the per-GPU fair share (28 threads, 252 GB,
+  1 GPU) memory is 63 of about 64.9 units/min, about 97% of the bill. So --mem is the dominant cost
+  lever and mem_default is deliberately lean at 64G; a full 252 GB nearly quadruples the cost of the
+  same GPU-hour, and a whole node for one GPU burns about 8x the budget. SLURM stores the per-job
+  billing TRES as an INTEGER, flooring the weighted sum (sacct AllocTRES shows billing=5 for a
+  request whose B is 5.571), so the charged rate is floor(B); cluster-variants.md's billing section
+  writes that into the manifest.
+
+  UNIT: the generic USED_NODE_HOURS / REMAINING_NODE_HOURS keys carry BILLING-HOURS on this cluster
+  (formula and identity: cluster-variants.md, billing section).
+
+  TWO COUNTERS: the project QOS caps `billing` and `gres/gpu` (the allocation_* keys above);
+  accountcheck supplies only the used figures. Both are GrpTRESMins with DenyOnLimit: hitting either
+  blocks submission, so quota.sh gates on both (--estimate-node-hours against billing,
+  --estimate-gpu-hours against the GPU counter). allocation_billing_hours / allocation_gpu_hours is
+  the balanced burn rate (billing.fair_share_rate); a request billed below it, as the lean
+  mem_default is, runs out of the GPU counter first.
+
+  TICK BACKSTOP: the staged manifest must carry
+  `sbatch_template_summary.billing_units_per_task_hour` (cluster-variants.md, billing section);
+  without it the tick's mid-sweep quota gate under-counts by the billing rate and never fires.
+
+  FILESYSTEM: $HOME has a 2 GB quota, so nothing lands there. Project checkouts, datasets, HF cache,
+  wandb directories, venvs and log_dir all live under /valhalla/projects/{account}/. Re-route the uv
+  cache there, and export HF_HOME / WANDB_DIR / XDG_CACHE_HOME in {ENV_LINES} for anything else that
+  defaults to $HOME.
+
+  INSTALLS: `uv sync` / `pip install` on the login node is banned by the administrators (shared node
+  I/O). Environment builds run as small SLURM jobs: per-project install sbatch scripts submitted
+  with --qos=2cpu-single-host and no --gres (the project QOS refuses GPU-less jobs; see QOS).
+  Authoring rules and template: sbatch-templates.md, *Environment build job*. The drift gate's
+  `git pull --ff-only` on the login node is fine; a venv rebuild after it goes through that build
+  job, never `uv sync` on the login node.
+
+  QUEUE ESTIMATE: `sbatch --test-only` here reports the start time after the whole priority queue
+  drains and does not change with job size (the same start across a range of --time and --mem
+  values). Never shave --time to chase it; treat it as an upper bound that backfill can beat.
+
+  QOS: the project QOS enforces QOSMinGRES: every job under it must allocate at least one GPU, so
+  CPU-only submits (including selftest.sh's bare probe) are REJECTED. A first selftest run
+  (--accept-cost; cost negligible) is therefore EXPECTED to fail sections 5-7 and 9 (they submit
+  CPU-only jobs), and 3 if the QOS check also applies to `sbatch --test-only`; sections 1, 2, 4 and 8
+  passing counts as the cluster's selftest PASS.
+  Use --qos=2cpu-single-host (cpu<=2, node=1, MaxWall 4 h) for CPU-only work.
+  PreemptMode=REQUEUE on `common`: jobs CAN be preempted and requeued mid-run, so the requeue crash
+  class is live; checkpoint, and expect REQUEUED states. This file has no `preemption:` block on
+  purpose, so `"preemptible": true` sweeps are not available here until you add one.
+
+  SUBMIT CAP (max_submit_jobs above): the association's DefaultAccount is `normal` with MaxSubmit=1,
+  so --account must be explicit on every submit including probes (the templates pass it). The
+  project QOS GrpTRES (CPUs and GPUs) is a project-wide ceiling shared with everyone on the
+  allocation; read it with `sacctmgr show qos YOUR-PROJECT format=Name,GrpTRES`.
+
+  MODULES: Lmod. `module` is undefined in a plain non-login ssh subprocess shell, so anything that
+  needs a module goes through `bash -lc "..."` (what quota_command_shell does) or runs inside the
+  sbatch script.

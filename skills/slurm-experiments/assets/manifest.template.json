@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "experiment_name": "ppo_procgen_sweep",
+  "project_root": "/home/user1/projects/example-rl",
+  "cluster": "caldera",
+  "account": "cald-general",
+  "partition": null,
+  "qos": null,
+  "launched_at": null,
+  "git_hash": "c0bfb2e",
+  "git_dirty": false,
+  "preemptible": false,
+  "base_config": {"train.steps": "10_000_000", "...": "..."},
+  "swept_params": {"seed": [0,1,2], "env": ["bigfish","dodgeball","starpilot","coinrun"]},
+  "design": {"question": "...", "control": "...", "decision": "..."},
+  "estimated_duration_min": 240,
+  "quota_snapshot_at_launch": null,
+  "quota_override": false,
+  "cleanup_resume": null,
+  "sbatch_template_summary": {
+      "time": "04:00:00", "billing_units_per_task_hour": null
+  },
+  "last_iteration_at": "2026-06-12T14:30:00+02:00",
+  "experiments": [
+    {
+      "id": "exp_001",
+      "swept_values": {"seed": 0, "env": "bigfish"},
+      "batch": 1,
+      "command": "/home/user1/projects/example-rl/.venv/bin/python /home/user1/projects/example-rl/run_ppo.py --seed 0 --env bigfish --train.steps 10_000_000",
+      "log": null,
+      "err": null,
+      "slurm_jobid": null,
+      "slurm_array_jobid": null,
+      "slurm_array_taskid": 0,
+      "submission_script_path": "/home/user1/projects/example-rl/logs/2026-06-12_14-30_ppo_sweep/sbatch/batch1__attempt1.sh",
+      "status": "pending",
+      "attempts": []
+    }
+  ]
+}

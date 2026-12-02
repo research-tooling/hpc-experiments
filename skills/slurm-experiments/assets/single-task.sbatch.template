@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#
+# slurm-experiments — single-task retry for {EXP_ID}, attempt {ATTEMPT}
+# Cluster: {CLUSTER}  account: {ACCOUNT}
+# Original array: {ORIGINAL_ARRAY_JOBID}, original taskid: {ORIGINAL_TASKID}
+# Generated: {GENERATED_AT}
+#
+# Placeholders (rendered by the main agent on a Tier-1 retry, resources/crash.md), named without
+# braces as in `assets/array.sbatch.template`: its set minus ARRAY_DIRECTIVE and TASK_COMMANDS_BLOCK, plus:
+#   EXP_ID                  the entry's id; also the log-file stem LOG_DIR/EXP_ID_%j.out
+#   ATTEMPT                 the new attempt number
+#   COMMAND_BASH_QUOTED     the single command string, bash-quoted: wrapped in single quotes,
+#                           each ' inside written '\''. The CMD echo and the srun both take it
+#                           verbatim, so embedded quotes and $(…) survive and run once
+#
+#SBATCH --job-name={JOB_NAME}
+#SBATCH --account={ACCOUNT}
+#SBATCH --time={TIME}
+#SBATCH --gres={GRES}
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task={CPUS_PER_TASK}
+#SBATCH --mem={MEM}
+#SBATCH --output={LOG_DIR}/{EXP_ID}_%j.out
+#SBATCH --error={LOG_DIR}/{EXP_ID}_%j.err
+{REQUEUE_LINE}
+{EXCLUDE_LINE}
+{PARTITION_LINE}
+{QOS_LINE}
+{CHDIR_LINE}
+{CONSTRAINT_LINE}
+{NODELIST_LINE}
+
+set -euo pipefail
+
+{OFFLINE_ENV_LINES}
+
+# JAX guard (harmless for non-JAX runs) — see `assets/array.sbatch.template`'s comment.
+export JAX_PLATFORMS=cuda,cpu
+
+{ENV_LINES}
+
+echo "[{EXP_ID}] node=$(hostname) gpu=$CUDA_VISIBLE_DEVICES pid=$$ start=$(date -Iseconds) restart=${SLURM_RESTART_COUNT:-0}"
+echo "[{EXP_ID}] retry attempt {ATTEMPT}"
+echo "[{EXP_ID}] CMD: "{COMMAND_BASH_QUOTED}
+
+srun --gres={GRES} --ntasks=1 --nodes=1 bash -c {COMMAND_BASH_QUOTED}
+
+echo "[{EXP_ID}] end=$(date -Iseconds)"

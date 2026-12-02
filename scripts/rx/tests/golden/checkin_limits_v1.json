@@ -1,0 +1,12 @@
+{
+ "enabled": true,
+ "on_done": true,
+ "model": "opus",
+ "max_turns": 40,
+ "max_budget_usd": 4.0,
+ "timeout_secs": 1800,
+ "term_grace_secs": 30,
+ "min_gap_secs": 600,
+ "max_per_day": 12,
+ "claude_bin": null
+}

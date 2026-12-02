@@ -1,0 +1,156 @@
+# Vega (EuroHPC, IZUM, Maribor, Slovenia): public recipe for the slurm-experiments skill.
+# Source: https://doc.vega.izum.si/
+#
+# Before the first launch: replace YOUR-PROJECT with your SLURM account and YOUR-START-DATE (in
+# quota_command) with your grant's start date, fill allocation_gpu_core_hours with your grant, and
+# define the ssh alias named in ssh_host. `# [user]` marks a key tied to your own account, grant or
+# ssh setup; `# [our-default]` marks a default this skill chose, not a site limit
+# (resources/cluster-variants.md).
+#
+# Detection on a login node, in order: $SLURM_CLUSTER_NAME == "vega" (set inside jobs; sacctmgr also
+# lists a second cluster in the shared accounting database, which this file does not cover), then the
+# hostname against login_nodes_regex. No detect_* keys: no stable public marker is known.
+#
+# ACCESS IS 2FA-GATED (access: and notes AUTH): a fresh ssh connection asks for a one-time password
+# unless it rides an open ssh ControlMaster. Login nodes are for submission and monitoring;
+# training runs inside sbatch on the GPU nodes.
+
+name: vega
+display_name: "Vega (EuroHPC, Slovenia)"
+
+# [user]
+account_default: YOUR-PROJECT
+# [user] Further accounts you hold on Vega.
+account_alternatives: []
+
+# gpu partition: OverSubscribe=NO but not exclusive. A --gres=gpu:1 job gets one GPU and SLURM packs
+# other jobs onto the node's remaining GPUs. One run per GPU per array task; no whole-node packing,
+# no srun --exact (node_exclusive omitted == false). DefaultTime is 10 min: always set --time.
+partition_default: gpu
+partition_alternatives: []         # dev (30 min cap) is the calibration lane, never a submit fallback
+
+qos_default: null                  # association QOS `normal`: no MaxWall, no GrpTRESMins; the partition governs
+qos_alternatives: []
+
+default_exclude: ""
+# [user]
+default_chdir: null
+
+# Login FQDNs are vglogin<N>.vega.izum.si or efp-login.vega.izum.si (login.vega.izum.si is the
+# round-robin name; the dev partition's login<N> are node names, not login hosts).
+login_nodes_regex: '^(vglogin[0-9]+|efp-login\.vega\.)'
+
+# Define this alias in ~/.ssh/config: HostName login.vega.izum.si, your User and IdentityFile, and
+# `ControlMaster auto` + `ControlPersist yes` with a ControlPath. Use the alias: it carries the
+# multiplexing that bridges 2FA; the raw host would ask for an OTP and fail BatchMode.
+# [user]
+ssh_host: vega
+ssh_port: 22
+
+# Both online; compute nodes reach the internet at runtime.
+internet:
+  login: true
+  compute: true
+
+# [user] A directory with pre-staged datasets, if your projects use one.
+dataset_dir: null
+
+# 2FA cluster running in normal supervised mode: an open ControlMaster makes ssh promptless, so the
+# resident supervisor works unchanged. A dead master shows up as transport failures, never as a hung
+# OTP prompt.
+access:
+  mode: 2fa-controlmaster    # full auth story: notes AUTH
+  # [user]
+  operating_mode: supervised
+
+wallclock_max_hours: 48            # gpu partition MaxTime=2-00:00:00
+# [our-default]
+wallclock_default_hours: 4
+
+# Up to 64 CPUs and 128 GB per GPU add nothing to the bill under MAX-form billing (notes BILLING);
+# 8 CPUs is a common throughput plateau, so do not take more without a calibration reason.
+# [our-default]
+cpus_per_task_default: 8
+# [our-default]
+mem_default: "32G"
+
+# [our-default]
+soft_concurrent_gpu_max: null      # professionally administered: never self-throttle; the quota gate is the only brake
+
+# No MaxSubmit was found on the QOS or on one user association. Check your own with
+# `sacctmgr show assoc user=$USER format=Account,MaxSubmit` and `sacctmgr show qos format=Name,MaxSubmitPU`.
+max_submit_jobs: null
+
+# Usage from SLURM's own accounting (about 1 h rollup lag), parsed by lib.sh::vega_sreport_billing,
+# which converts billing-hours to GPU core-hours with billing.core_hours_per_unit and requires the
+# `&& echo VEGA_SREPORT_OK` marker. `start=` must be your grant's start date: a renewed grant that
+# reuses the account name would otherwise keep counting the earlier period. The center's own weekly
+# numbers come from `/ceph/hpc/bin/accountingreport.sh`, run by hand.
+# [user]
+quota_command: "sreport -nP cluster AccountUtilizationByUser -T billing -t Hours account={account} start=YOUR-START-DATE end=now format=Account,Login,Used && echo VEGA_SREPORT_OK"
+quota_command_shell: true
+quota_parser: "vega_sreport_billing"
+quota_unit: "gpu-core-hours"
+
+# Granted GPU core-hours per account (node-hours x 128). remaining = allocation - used (sreport).
+# sreport reports usage only, so a null here fails the parse and the launch gate requires
+# override-quota.
+# [user]
+allocation_gpu_core_hours:
+  YOUR-PROJECT: null               # your grant's limit
+
+# MAX-form TRES billing (PriorityFlags=MAX_TRES with these weights, read from scontrol):
+#   billing/h  = MAX(cpus x per_thread, memGB x per_gb, gpus x per_gpu)
+#   core-hours = billing x core_hours_per_unit   (Vega docs: CoreHours = TRESBillingValue / 2)
+# A 1-GPU job with 8 CPUs and 32G is billed 64 (the MAX term, not the sum). SLURM floors the billing
+# TRES to an integer before the conversion; on gpu the dominant term is 64 x gpus, a whole number for
+# any request within 64 CPUs and 128 GB per GPU. The dev partition bills CPU count only.
+billing:
+  form: max
+  per_thread: 1.0
+  per_gb: 0.5
+  per_gpu: 64.0
+  core_hours_per_unit: 0.5
+
+env_strategy: uv                   # static uv binary in ~/.local/bin/uv, called by absolute path; install at first project setup
+
+# nodes = partition size; cpus_per_node/ram_gb = per-node budget for packing (setup.md 2.2b).
+gpu_types_per_node:
+  gpu: {gpus: 4, model: A100, vram_gb: 40, owner: shared, nodes: 60, cpus_per_node: 256, ram_gb: 503, note: "2x AMD Rome 7H12 (128c/256t); RealMemory 515249M; untyped GRES gpu:N"}
+
+constraint_aliases: {}             # single GPU type (node feature is just `gpu`)
+
+# [user]
+account_to_partition_hint:
+  YOUR-PROJECT: gpu
+
+notes: |
+  AUTH (2FA): every fresh ssh connection asks for a one-time password. The skill relies on an ssh
+  ControlMaster on the launch machine (the alias in ssh_host with `ControlMaster auto` and
+  `ControlPersist yes`): the user opens one interactive `ssh vega`, entering the OTP, and every skill
+  call multiplexes through it without a prompt. Check it with `ssh -O check vega`. When the master
+  dies (reboot, suspend, network change), BatchMode calls fail fast as transport errors (ssh exit
+  255; SLURM jobs are unaffected; the supervisor parks a transport warning): ask the user for one
+  interactive `ssh vega`. The Vega documentation also describes Kerberos-ticket access
+  (https://doc.vega.izum.si/2fa_access/), which needs a domain password not every account type has.
+
+  SEVERAL ACCOUNTS: sreport is queried per account. With more than one account on the same hardware
+  and the account unstated, run quota.sh once per account at the cost estimate (setup.md Step 2.4),
+  submit on the account with the most remaining GPU core-hours, and show each account's remaining
+  as a percent of its grant in the plan.
+
+  BILLING / QUOTA: billing = MAX(cpus, memGB x 0.5, gpus x 64) per hour; core-hours are half of that.
+  The per-GPU fair share is 64 CPUs and 128 GB (256 threads / 503 GB / 4 GPUs per node): with
+  --cpus-per-task at most 64 and --mem at most 128G per GPU the bill is exactly the GPU term, 32 core-
+  hours per GPU-hour. Estimate rule and manifest backstop: cluster-variants.md, billing section
+  (MAX form). sreport carries no allocation end date; the center's weekly accounting report (run by
+  hand) shows it, so surface it in the plan table when known. Check whether your grant has a SLURM
+  budget limit with `sacctmgr show assoc account=YOUR-PROJECT format=GrpTRESMins`: without one,
+  over-budget submits are accepted and the launch-gate estimate is the only brake.
+
+  FILESYSTEM: shared CephFS. $HOME is /ceph/hpc/home/<user>; project directories are
+  /ceph/hpc/data/<account>/. remote_project_root under $HOME is fine; log_dir must stay on the shared
+  filesystem (setup.md 3.1), since /tmp and the like are node-local.
+
+  DEV LANE: partition dev (MaxTime 30 min; login-class nodes, some CPU-only and some with gpu:1) is
+  the calibration and smoke lane.

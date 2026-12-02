@@ -1,0 +1,21 @@
+# Test fixture, not a real site: a preemptible fairshare university cluster with no compute budget and
+# several GPU node types. support.SlurmCase points slurm.CLUSTERS_DIR here.
+name: caldera
+display_name: "Caldera (fixture)"
+account_default: cald-general
+partition_default: null
+default_exclude: "oldnode"
+login_nodes_regex: '^login[0-9]+\.caldera\.example\.org$'
+ssh_host: caldera
+ssh_port: 22
+max_submit_jobs: null
+preemption:
+  requeue: true
+  grace_time_s: 0
+  exclude: "oldnode"
+quota_command: null
+quota_parser: null
+gpu_types_per_node:
+  bignode: {gpus: 8, model: H100, vram_gb: 80}
+  oldnode: {gpus: 8, model: V100, vram_gb: 16}
+  smallnode: {gpus: 1, model: H100, vram_gb: 80}

@@ -1,0 +1,134 @@
+# Meluxina (EuroHPC, LuxProvide, Luxembourg): public recipe for the slurm-experiments skill.
+#
+# Before the first launch: replace YOUR-PROJECT with your project ID (p followed by digits, as
+# `myquota` lists it) and define the ssh alias named in ssh_host. `# [user]` marks a key tied to your
+# own account, grant or ssh setup; `# [our-default]` marks a default this skill chose, not a site
+# limit (resources/cluster-variants.md).
+#
+# Detection on a login node, in order: $SLURM_CLUSTER_NAME == "meluxina" (set inside jobs), the
+# hostname against login_nodes_regex, then the detect_* keys below.
+#
+# Login nodes are for job submission and monitoring, not for computation or long-running tasks.
+# The skill runs only sbatch/squeue/sacct/myquota there; training runs inside sbatch.
+
+name: meluxina
+display_name: "Meluxina (EuroHPC)"
+
+# [user]
+account_default: YOUR-PROJECT
+# [user] Further projects you hold on Meluxina, e.g. [p..., p...].
+account_alternatives: []
+
+partition_default: gpu
+partition_alternatives: []
+
+qos_default: default
+qos_alternatives: [long, dev, short, test]
+
+# The gpu partition is OverSubscribe=EXCLUSIVE: a --gres=gpu:1 request allocates and bills a whole
+# 4-GPU node. Pack the full node, one run per GPU through srun --exact steps (cluster-variants.md,
+# node_exclusive section). Each step gets its own CUDA_VISIBLE_DEVICES; nvidia-smi inside a step
+# still lists all four GPUs (no per-step device cgroup), which is not a leak.
+node_exclusive: true
+
+default_exclude: ""
+# The allocation home, never the job's working directory (sbatch-templates.md). When the billing
+# account differs from the project that hosts the checkout, {account} here is the hosting project.
+# [user]
+default_chdir: "/project/home/{account}/"
+
+login_nodes_regex: '^login[0-9]*\.meluxina\.lxp\.lu$'
+
+# Define this alias in ~/.ssh/config: HostName login.lxp.lu, Port 8822, your User and IdentityFile.
+# Use the alias, not the raw host: it carries user, key and port.
+# [user]
+ssh_host: meluxina
+ssh_port: 8822
+
+# Recognized on its login node when `myquota` is on PATH and /project/home exists.
+detect_command: myquota
+detect_dir: /project/home
+
+# Both online: the login node builds the venv; compute nodes reach wandb/HF at runtime.
+internet:
+  login: true
+  compute: true
+
+# [user] A directory with pre-staged datasets, if your projects use one.
+dataset_dir: null
+
+wallclock_max_hours_by_qos:
+  test: 0.5                       # high priority; calibration / pre-flight lane
+  dev: 6
+  short: 6
+  default: 48
+  long: 144                       # 6 days (sacctmgr MaxWall 6-00:00:00), not 168
+# [our-default]
+wallclock_default_hours: 4
+
+# [our-default]
+cpus_per_task_default: 12
+# [our-default]
+mem_default: "32G"
+
+# [our-default]
+soft_concurrent_gpu_max: null     # professionally administered: never self-throttle; the myquota budget gate is the only brake
+
+# Per-user submit cap of the account association (100 is a common value).
+# Check your own with `sacctmgr show assoc user=$USER format=Account,MaxSubmit`. Array tasks count
+# individually, pending and running, so the tick submits in waves of at most (cap - my live jobs).
+max_submit_jobs: 100
+
+# Quota via `myquota` (parsed by lib.sh::meluxina_myquota). It is rich-rendered (quota.sh forces
+# COLUMNS=200 so it does not wrap under non-TTY ssh) and rate-limited (a quick repeat prints
+# nothing), so quota.sh calls it once and retries on empty.
+quota_command: "myquota"
+quota_parser: "meluxina_myquota"
+
+# The skill does not use modules here; the login node's system python is 3.6. Install the static uv
+# binary to ~/.local/bin/uv. It is not on the minimal-shell PATH, so call it and
+# <root>/.venv/bin/<python|script> by absolute path.
+# Build once with `uv sync --frozen --python 3.12`: pin the Python version, else uv picks the newest
+# CPython, for which packages such as mujoco or jaxlib may have no wheel yet. jax[cuda12] brings
+# CUDA through wheels. A login-node build is fine here and saves an exclusive GPU node-hour.
+env_strategy: uv                  # uv sync --frozen --python 3.12, then <root>/.venv/bin/<python|script>
+env_build: login                  # Step 1.6b rebuilds on the login node (cluster-variants.md), not in a job
+
+# GPU-hours one unit of the budget buys, for `rx.py where`: a node-hour is a whole 4-GPU node.
+budget_unit_gpu_hours: 4
+
+# 200 GPU nodes, 4x A100-SXM4-40GB each, 128 logical cores, 480G allocatable (512 physical).
+gpu_types_per_node:
+  gpu: {gpus: 4, model: A100, vram_gb: 40, owner: shared, nodes: 200, cpus_per_node: 128, ram_gb: 480}
+
+constraint_aliases: {}            # single GPU type
+
+# No partition derivation: GPU work must set --partition=gpu.
+# [user]
+account_to_partition_hint:
+  YOUR-PROJECT: gpu
+
+notes: |
+  QUOTA: each project has a GPU node-hour quota, shown by `myquota`. Estimate the cost before
+  submitting and refuse when the estimate exceeds the remaining node-hours unless the user passes
+  `override-quota`. GPU nodes are exclusive, so cost = nodes x walltime whatever the number of
+  GPUs used: pack the full node (cluster-variants.md, node_exclusive section) or 75% of the budget
+  is wasted.
+
+  SEVERAL PROJECTS: one `ssh <alias> 'COLUMNS=200 myquota'` call prints a row for every project you
+  hold. With more than one project on the same hardware and the account unstated, read all rows
+  from that single output at the cost estimate (setup.md Step 2.4), submit on the project with the
+  most remaining node-hours, and show each project's remaining as a percent of its quota in the
+  plan table. myquota unparseable: fall back to account_default.
+
+  QOS: test (30 min, high priority), dev and short (6 h), default (48 h), long (144 h). The dev,
+  long, large and test QOS carry MaxJobsPU=1, one running job at a time, which no %MAX can lift.
+  Submit partition=gpu, qos=default (or qos=long beyond 48 h).
+
+  FILESYSTEM: the project directory /project/home/<project>/ is the canonical workdir.
+  remote_project_root and log_dir must live there: compute nodes may not see a checkout under
+  $HOME (warn and confirm before staging one), and compute-side logs are visible on the login node
+  only on the project filesystem (/tmp is node-local).
+
+  SELFTEST: the first selftest.sh run needs --accept-cost (four short sleep jobs on the
+  default partition, about 0.01 node-hours by selftest.sh's own estimate).

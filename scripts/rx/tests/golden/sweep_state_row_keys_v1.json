@@ -1,0 +1,40 @@
+{
+ "local": [
+  "checkin_enabled",
+  "checkin_running",
+  "daemon_age_s",
+  "kind",
+  "last_checkin",
+  "logdir",
+  "manifest",
+  "name",
+  "non_terminal",
+  "owner_alive",
+  "owner_host",
+  "owner_pid",
+  "owner_proc_start",
+  "owner_session_id",
+  "poll_secs",
+  "status",
+  "stopped"
+ ],
+ "slurm": [
+  "checkin_enabled",
+  "checkin_running",
+  "daemon_age_s",
+  "kind",
+  "last_checkin",
+  "logdir",
+  "manifest",
+  "name",
+  "non_terminal",
+  "owner_alive",
+  "owner_host",
+  "owner_pid",
+  "owner_proc_start",
+  "owner_session_id",
+  "poll_secs",
+  "status",
+  "stopped"
+ ]
+}

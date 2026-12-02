@@ -1,0 +1,150 @@
+# Deucalion (EuroHPC, MACC / FCCN, Portugal): public recipe for the slurm-experiments skill.
+# Source: https://docs.deucalion.macc.fccn.pt/deucalion/
+#
+# Before the first launch: replace YOUR-PROJECT with your SLURM account (as `billing` lists it) and
+# define the ssh alias named in ssh_host. `# [user]` marks a key tied to your own account, grant or
+# ssh setup; `# [our-default]` marks a default this skill chose, not a site limit
+# (resources/cluster-variants.md).
+#
+# Detection on a login node, in order: $SLURM_CLUSTER_NAME == "deucalion" (set inside jobs), the
+# hostname against login_nodes_regex, then the detect_* keys below.
+#
+# Login nodes are for submission and monitoring only; training runs inside sbatch on the GPU compute
+# nodes. COMPUTE NODES ARE AIR-GAPPED (internet.compute: false): wandb runs offline and is synced
+# afterward from the launch machine (report.md).
+
+name: deucalion
+display_name: "Deucalion (EuroHPC, Portugal)"
+
+# Always set --account explicitly: the association's default account need not be the grant you mean.
+# [user]
+account_default: YOUR-PROJECT
+# [user] Further grants you hold on Deucalion.
+account_alternatives: []
+
+# The real SLURM partitions are dev-/normal- prefixed; the spec sheet's "a100-40"/"a100-80" are node
+# types, not partitions. normal-* MaxTime 48 h (DefaultTime 2 h: always set --time); dev-* MaxTime 4 h.
+partition_default: normal-a100-40
+partition_alternatives: [dev-a100-40, normal-a100-80, dev-a100-80]
+
+# Single "normal" QOS; the partitions set AllowQos=ALL and do not require one, so leave it null.
+qos_default: null
+qos_alternatives: []
+
+# The a100 partitions are OverSubscribe=NO (not exclusive): a --gres=gpu:a100:1 request gets one GPU
+# and SLURM packs other jobs onto the node's remaining GPUs. One GPU per array task, no whole-node
+# packing, no srun --exact (node_exclusive omitted == false). Billing: every GPU job is billed a
+# quarter node, 1 GPU-hour = 1 node-hour, whatever the sbatch request (notes BILLING).
+
+default_exclude: ""
+# [user]
+default_chdir: null                # the per-project remote_project_root under /projects sets the workdir
+
+# Login nodes have short hostnames ln<N> (`hostname -f` returns no domain).
+login_nodes_regex: '^ln[0-9]+(\.|$)'
+
+# Define this alias in ~/.ssh/config: HostName login.deucalion.macc.fccn.pt, your User and
+# IdentityFile, plus the CertificateFile the web login issues. Use the alias: it carries user, key
+# and certificate.
+# [user]
+ssh_host: deucalion
+ssh_port: null                     # the alias decides (22)
+
+# Recognized on its login node when `quotaprojects` is on PATH and /projects exists.
+detect_command: quotaprojects
+detect_dir: /projects
+
+#   login:   builds the venv (offline wandb runs are fetched and synced from the launch machine)
+#   compute: air-gapped; offline sbatch (WANDB_MODE=offline, HF_*_OFFLINE, UV_OFFLINE)
+internet:
+  login: true
+  compute: false
+
+# [user] A directory with pre-staged datasets, if your projects use one. Compute is air-gapped, so
+# datasets must be staged on the shared /projects filesystem in advance.
+dataset_dir: null
+
+# Certificate-gated INTERMITTENT access: the ssh login certificate (web login with 2FA, about 10 h, no
+# headless renewal) leaves the launch machine unable to reach the cluster between renewals, so a
+# resident supervisor is wrong here. operating_mode: courier routes Launch to Courier Mode and makes
+# `rx.py start`/`resume` refuse. Runbook: resources/alternate-modes.md.
+access:
+  mode: intermittent          # cert-gated; not continuously reachable
+  cert_hours: 10              # certificate lifetime; renewal is a manual web + 2FA action
+  headless_renew: false       # renewal cannot be scripted
+  # [user]
+  operating_mode: courier     # machine-read: routes Launch to Courier Mode; blocks start/resume
+
+wallclock_max_hours: 48            # normal-a100-* MaxTime=2-00:00:00 (dev-* cap is 4 h)
+# [our-default]
+wallclock_default_hours: 4
+
+# The submit plugin allocates 32 CPUs and 121G to every GPU job regardless of the request, so
+# request the quarter node explicitly: the cost is the same and the sbatch matches the bill.
+# [our-default]
+cpus_per_task_default: 32
+# [our-default]
+mem_default: "121G"                # DefMemPerCPU 3872M x 32 = the quarter-node share; 4 x 121 = 484 fits
+
+# [our-default]
+soft_concurrent_gpu_max: null      # professionally administered: never self-throttle; the node-hour billing gate is the only brake
+
+# No MaxSubmit was found on the QOS or on one user association. Check your own with
+# `sacctmgr show assoc user=$USER format=Account,MaxSubmit` and `sacctmgr show qos format=Name,MaxSubmitPU`.
+max_submit_jobs: null
+
+# Node-hour budget via `billing` (a rich table: Account | Used(h) | Limit(h) | Used(%)), parsed by
+# lib.sh::deucalion_billing. quota.sh runs it once with COLUMNS=200 and retries on empty.
+# `quotahome` / `quotaprojects` report DISK quotas, not the compute budget; check them by hand.
+quota_command: "billing"
+quota_parser: "deucalion_billing"
+# GPU-hours one unit of the budget buys, for `rx.py where`: a GPU job is billed 1 node-hour per GPU-hour.
+budget_unit_gpu_hours: 1
+
+# Venvs live on the shared /projects filesystem. Air-gapped compute: the offline block sets
+# UV_OFFLINE=1 so uv never reaches for the network; jobs call <root>/.venv/bin/python by absolute
+# path (never uv run). Keep the uv cache on /projects too.
+env_strategy: uv
+env_build: login                  # air-gapped compute cannot download: Step 1.6b rebuilds on the login node
+
+# nodes = partition size; cpus_per_node/ram_gb = per-node budget for packing (setup.md 2.2b).
+gpu_types_per_node:
+  a100-40: {gpus: 4, model: A100, vram_gb: 40, nodes: 17, cpus_per_node: 128, ram_gb: 484, note: "partitions dev-/normal-a100-40; GRES gpu:a100:N; 2x EPYC 7742 64c"}
+  a100-80: {gpus: 4, model: A100, vram_gb: 80, nodes: 16, cpus_per_node: 128, ram_gb: 484, note: "partitions dev-/normal-a100-80; GRES gpu:a100:N; 2x EPYC 7742 64c"}
+
+constraint_aliases: {}
+
+notes: |
+  QUOTA: EuroHPC node-hour quota per account, shown by `billing` (the limit is a GrpTRESMins on cpu;
+  1 node-hour = 32 CPU-hours). Estimate the cost before submitting; refuse when the estimate exceeds
+  the remaining node-hours unless the user passes override-quota.
+
+  BILLING: a submit plugin allocates every GPU job a quarter node (32 CPUs, 121G = DefMemPerCPU
+  3872M x 32), cluster-wide and with no opt-out. So every GPU job costs 1 node-hour per elapsed hour:
+  estimate = N x walltime_h, which is setup.md Step 2.4's worst case and the tick's default x1.0
+  rate. The cost levers left are packing k runs per GPU (Step 2.2b co-location divides node-hours by
+  k; worth considering for workloads that use little VRAM, justified by a probe as usual) and a tight
+  --time. selftest.sh's real jobs are CPU-only (no --gres) and fall outside the plugin, so their
+  cost is negligible; --accept-cost still gates.
+
+  SEVERAL GRANTS: one `ssh <alias> 'COLUMNS=200 billing'` call prints a row for every grant you
+  hold. With more than one grant and the account unstated, read every row from that single table at
+  the cost estimate (setup.md Step 2.4), submit on the grant with the most remaining node-hours, and
+  show each grant's remaining as a percent of that grant in the plan table. billing unparseable:
+  fall back to account_default.
+
+  PARTITIONS: the real names are dev-/normal-a100-40 and dev-/normal-a100-80. normal-* MaxTime 48 h
+  (DefaultTime 2 h: always set --time), dev-* MaxTime 4 h. AllowAccounts=ALL, AllowQos=ALL,
+  OverSubscribe=NO.
+
+  GRES is typed: request --gres=gpu:a100:1 per task (one run per GPU; SLURM packs the array across
+  the node's 4 GPUs and across nodes). Never export CUDA_VISIBLE_DEVICES (Invariant 7).
+
+  AIR-GAP: compute nodes have no internet. wandb runs offline (WANDB_MODE=offline,
+  WANDB_DIR={LOG_DIR}) and is synced afterward from the launch machine (report.md). uv runs offline
+  (UV_OFFLINE=1, --frozen); sync the venv on the shared /projects filesystem from the login node first.
+
+  FILESYSTEM: remote_project_root and log_dir must live under the shared /projects filesystem
+  (/projects/<your project directory>/...): the air-gapped compute nodes must see the checkout there,
+  and compute-side logs and offline wandb directories must be visible on the login node for fetch
+  and sync. /tmp, /var/tmp and /dev/shm are node-local.

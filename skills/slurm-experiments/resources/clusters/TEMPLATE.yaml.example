@@ -1,0 +1,179 @@
+# TEMPLATE: an invented cluster ("examplehpc") that documents every field a cluster file can carry.
+# Copy it to <cluster name>.yaml (the name SLURM reports: `scontrol show config | grep ClusterName`),
+# delete what your site does not need, and fill in the rest. The `.example` suffix keeps this file out
+# of the skill's *.yaml loop. The fields that need a procedure are explained in
+# resources/cluster-variants.md, the rest in resources/setup.md. `# [user]` marks a key tied to your own account, grant
+# or ssh setup; `# [our-default]` marks a default this setup chose, not a site limit.
+# Source: <your site's public documentation URL>
+
+# The cluster name SLURM reports (scontrol show config | grep ClusterName); must equal the file name.
+name: examplehpc
+# Human-readable label for plans and reports.
+display_name: "ExampleHPC (Example Center)"
+# Uncomment when the grant has run out and the cluster is not a place to run: `rx.py where` lists it
+# last and marks it retired. Remove the line when a new grant arrives.
+# status: disabled
+
+# [user] Your default SLURM account (sacctmgr show assoc user=$USER format=Account,Partition,QOS).
+account_default: YOUR-PROJECT
+# [user] Further accounts you may submit on (same sacctmgr command); [] when there is one.
+account_alternatives: []
+
+# Default partition for GPU jobs (sinfo -s); null when SLURM derives it from the account.
+partition_default: gpu
+# Other partitions worth offering (sinfo -s); never a silent fallback.
+partition_alternatives: [gpu-dev]
+
+# Default QOS (sacctmgr show assoc user=$USER format=DefaultQOS); null when none is needed.
+qos_default: null
+# Other QOS you may use (sacctmgr show assoc user=$USER format=QOS).
+qos_alternatives: []
+
+# true when a 1-GPU request bills the whole node (scontrol show partition: OverSubscribe=EXCLUSIVE).
+node_exclusive: false
+
+# Comma-separated nodes to exclude by default (sbatch --exclude); "" for none.
+default_exclude: ""
+# [user] The allocation home ({account} and $USER expand), never the job's working directory; null if none.
+default_chdir: "/projects/{account}/"
+
+# Regex for the login nodes' hostname (hostname -f); anchored, so it cannot match another site.
+login_nodes_regex: '^login[0-9]+\.examplehpc\.example\.org$'
+
+# [user] An alias you define in ~/.ssh/config (HostName, User, IdentityFile, Port); key-based, BatchMode-safe.
+ssh_host: examplehpc
+# The login host's ssh port from the site docs (22 unless documented otherwise); null lets the alias decide.
+ssh_port: 22
+
+# Optional detection: the cluster is recognized on its login node when every key set here holds.
+# A command that must be on PATH (command -v); `$USER` in any detect_* value is expanded.
+detect_command: examplequota
+# A directory that must exist (ls -d).
+detect_dir: /projects
+# A directory that must NOT exist (tells apart two sites with a similar layout).
+detect_dir_absent: /scratch/othersite
+
+# Whether login and compute nodes reach the internet (test with curl from a login shell and a job).
+internet:
+  login: true
+  compute: true
+
+# [user] A directory with pre-staged datasets, if any; null otherwise.
+dataset_dir: null
+
+# Access that is not plain key-based ssh. Omit the block when ssh works unattended.
+access:
+  # intermittent (a certificate from a web login) or 2fa-controlmaster (OTP bridged by an ssh ControlMaster).
+  mode: intermittent
+  # Certificate lifetime in hours (ssh-keygen -L -f <your key>-cert.pub shows Valid: from/to).
+  cert_hours: 10
+  # Whether the certificate can be renewed without a person at a browser.
+  headless_renew: false
+  # [user] courier (no resident supervisor; resources/alternate-modes.md) or supervised.
+  operating_mode: courier
+
+# Partition maximum walltime in hours (scontrol show partition <p> | grep MaxTime).
+wallclock_max_hours: 48
+# Per-QOS maximum walltime in hours where the QOS governs (sacctmgr show qos format=Name,MaxWall).
+wallclock_max_hours_by_qos:
+  normal: 48
+  dev: 0.5
+# [our-default] --time when the user gives none.
+wallclock_default_hours: 4
+
+# [our-default] --cpus-per-task when the workload states none (scontrol show node for CPUs per node).
+cpus_per_task_default: 8
+# [our-default] --mem when the workload states none.
+mem_default: "32G"
+
+# [our-default] Self-imposed cap on concurrent GPUs (array %MAX); null on professionally run sites.
+soft_concurrent_gpu_max: null
+
+# Per-user submit cap, every array task counted (sacctmgr show assoc user=$USER format=MaxSubmit;
+# sacctmgr show qos format=Name,MaxSubmitPU); null when none.
+max_submit_jobs: null
+
+# Resumable sweeps; only with requeue: true may a manifest say "preemptible": true. Omit otherwise.
+preemption:
+  # true when preempted jobs come back (scontrol show config: PreemptMode=REQUEUE, JobRequeue=1).
+  requeue: true
+  # Seconds between the preemption signal and the kill (scontrol show partition: GraceTime).
+  grace_time_s: 0
+  # Seconds between SIGTERM and SIGKILL (scontrol show config: KillWait).
+  kill_wait_s: 30
+  # Requeues before SLURM holds a batch job (scontrol show config: MaxBatchRequeue).
+  max_batch_requeue: 5
+  # Replaces default_exclude for preemptible sweeps.
+  exclude: ""
+  # PriorityTier per partition (scontrol show partition); a higher tier preempts a lower one.
+  priority_tier: {gpu: 50, gpu-owner: 100}
+
+# The site's quota tool, or an sreport line; {account} is filled from --account. null when none.
+quota_command: "sreport -nP cluster AccountUtilizationByUser -T billing -t Hours account={account} start=YOUR-START-DATE end=now format=Account,Login,Used && echo VEGA_SREPORT_OK"
+# true when the command needs a login shell (bash -lc), e.g. behind `module load`.
+quota_command_shell: true
+# The lib.sh parser for that output: meluxina_myquota, deucalion_billing, discoverer_accountcheck,
+# vega_sreport_billing, musica_sreport_billing, or any `<site>_sreport_billing`, which uses the generic
+# sreport parser: the quota_command must echo `<SITE>_SREPORT_OK` and the grant goes under
+# allocation_<quota_unit>.<account>. Other quota tools need a new parser in lib.sh.
+quota_parser: "vega_sreport_billing"
+# Label of the quota numbers when they are not node-hours (gpu-core-hours, billing-hours, tokens).
+quota_unit: "gpu-core-hours"
+# GPU-hours that one unit of the budget buys, for the GPU-hour columns of `rx.py where`: 4 where a
+# node-hour is a whole 4-GPU node. Leave it out and those columns stay empty for a node-hour budget.
+# budget_unit_gpu_hours: 4
+
+# [user] Your grant per account, for parsers that read usage only. Only the key your parser reads:
+# vega_sreport_billing reads allocation_gpu_core_hours, musica_sreport_billing allocation_tokens,
+# discoverer_accountcheck both allocation_billing_hours and allocation_gpu_hours.
+allocation_gpu_core_hours:
+  YOUR-PROJECT: null               # your grant's limit
+allocation_billing_hours:
+  YOUR-PROJECT: null               # your grant's limit
+allocation_gpu_hours:
+  YOUR-PROJECT: null               # your grant's limit
+allocation_tokens:
+  YOUR-PROJECT: null               # your grant's limit
+
+# TRES billing weights (scontrol show partition <p> | grep TRESBillingWeights). Omit when billing is per node.
+billing:
+  # max when scontrol show config lists PriorityFlags=MAX_TRES; leave out for the weighted sum.
+  form: max
+  # Weight per CPU thread (TRESBillingWeights CPU=).
+  per_thread: 1.0
+  # Weight per GB of memory (TRESBillingWeights Mem=...G).
+  per_gb: 0.5
+  # Weight per GPU (TRESBillingWeights GRES/gpu=).
+  per_gpu: 64.0
+  # Quota units per billing-hour (from the site docs; 1.0 when the quota counts billing-hours).
+  core_hours_per_unit: 0.5
+  # Threads per GPU on a node (CPUs per node / GPUs per node), for the fair-share check.
+  fair_share_threads: 64
+  # GB of memory per GPU on a node (RealMemory / GPUs per node).
+  fair_share_gb: 128
+  # [user] Grant ratio of two counters (billing-hours / GPU-hours), when the site caps both.
+  fair_share_rate: null
+
+# How jobs get their Python environment; uv (venv built with uv sync, called by absolute path).
+env_strategy: uv
+# Where Step 1.6b rebuilds the venv: job (default, a CPU build job) or login (on the login node, for
+# air-gapped compute nodes or whole-node billing; cluster-variants.md).
+# env_build: job
+
+# Hardware per partition or per named node (sinfo -o "%P %D %c %m %G"; nvidia-smi in a job for VRAM).
+gpu_types_per_node:
+  gpu: {gpus: 4, model: A100, vram_gb: 40, owner: shared, nodes: 60, cpus_per_node: 256, ram_gb: 503, cuda: "12.4", note: "free text: GRES name, CPU model"}
+
+# Plain-language GPU names mapped to a --constraint feature (sinfo -o "%N %f"); {} for one GPU type.
+constraint_aliases:
+  A100: "nvidia-a100"
+
+# [user] Partition each account submits to, when it is not partition_default.
+account_to_partition_hint:
+  YOUR-PROJECT: gpu
+
+# Site knowledge the model reads before launching here: billing, filesystems, login-node rules,
+# QOS quirks, access, internet, modules, quota-tool quirks, selftest cost.
+notes: |
+  BILLING: <formula and unit>.
+  FILESYSTEM: <which directories compute nodes see; where remote_project_root and log_dir go>.

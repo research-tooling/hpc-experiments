@@ -1,0 +1,424 @@
+{
+  "schema_version": 3,
+  "generated_at": "2026-12-02T10:00:00+00:00",
+  "scope": [],
+  "servers": [
+    {
+      "name": "mesa",
+      "kind": "slurm",
+      "label": "Mesa (fixture)",
+      "ssh": "mesa",
+      "local": false,
+      "accounting": null,
+      "node_partitions": null,
+      "reachable": true,
+      "probed_at": "2026-12-02T10:00:00+00:00",
+      "probe_ms": null,
+      "status": null,
+      "status_note": null,
+      "error": null,
+      "capacity": {
+        "gpus_total": null,
+        "gpus_free": null,
+        "nodes_total": null,
+        "nodes_idle": null,
+        "jobs_running": 2,
+        "jobs_pending": 0,
+        "severity": "unknown"
+      },
+      "budgets": [
+        {
+          "kind": "quota",
+          "grant": "q900100",
+          "account": "q900100",
+          "used": 300.0,
+          "limit": 1000.0,
+          "pool": null,
+          "free": null,
+          "unit": "node-h",
+          "frac": 0.3,
+          "fairshare": null,
+          "ends": "2027-01-15",
+          "days_left": 44,
+          "grant_state": "active",
+          "resets": null,
+          "current": true,
+          "raw": null,
+          "note": null,
+          "probed_at": "2026-12-02T10:00:00+00:00",
+          "severity": "ok"
+        },
+        {
+          "kind": "quota",
+          "grant": "q900200",
+          "account": "q900200",
+          "used": 950.0,
+          "limit": 1000.0,
+          "pool": null,
+          "free": null,
+          "unit": "node-h",
+          "frac": 0.95,
+          "fairshare": null,
+          "ends": null,
+          "days_left": null,
+          "grant_state": "unknown",
+          "resets": "monthly",
+          "current": false,
+          "raw": null,
+          "note": null,
+          "probed_at": "2026-12-02T10:00:00+00:00",
+          "severity": "warn"
+        }
+      ],
+      "unlisted_accounts": [],
+      "jobs": [],
+      "nodes": [],
+      "gpus": [],
+      "section_status": null,
+      "link": null,
+      "alerts": [
+        {
+          "code": "budget_high",
+          "severity": "warn",
+          "message": "mesa: grant q900200 95% consumed"
+        }
+      ],
+      "severity": "warn"
+    },
+    {
+      "name": "caldera",
+      "kind": "slurm",
+      "label": "Caldera (fixture)",
+      "ssh": "caldera",
+      "local": false,
+      "accounting": null,
+      "node_partitions": [
+        "gpu"
+      ],
+      "reachable": true,
+      "probed_at": "2026-12-02T10:00:00+00:00",
+      "probe_ms": null,
+      "status": null,
+      "status_note": null,
+      "error": null,
+      "capacity": {
+        "gpus_total": 17,
+        "gpus_free": 10,
+        "nodes_total": 3,
+        "nodes_idle": 1,
+        "jobs_running": 1,
+        "jobs_pending": 0,
+        "severity": "ok"
+      },
+      "budgets": [
+        {
+          "kind": "fairshare",
+          "grant": "cald-general",
+          "account": "cald-general",
+          "used": null,
+          "limit": null,
+          "pool": null,
+          "free": null,
+          "unit": null,
+          "frac": null,
+          "fairshare": 0.42,
+          "ends": null,
+          "days_left": null,
+          "grant_state": null,
+          "resets": null,
+          "current": true,
+          "raw": null,
+          "note": null,
+          "probed_at": "2026-12-02T10:00:00+00:00",
+          "severity": "unknown"
+        }
+      ],
+      "unlisted_accounts": [],
+      "jobs": [
+        {
+          "job_id": "1001",
+          "name": "probe",
+          "user": "me",
+          "account": "cald-general",
+          "partition": "",
+          "state": "RUNNING",
+          "nodes": 1,
+          "gpus": 1,
+          "cpus": null,
+          "nodelist": "",
+          "reason": "",
+          "elapsed_s": null,
+          "time_limit_s": null,
+          "start_time": null,
+          "eta_kind": "none",
+          "eta_s": null,
+          "queue_rank": null,
+          "queue_depth": null,
+          "blocked": false,
+          "mine": true,
+          "severity": "unknown"
+        }
+      ],
+      "nodes": [
+        {
+          "node": "bignode1",
+          "partition": "",
+          "state": "mixed",
+          "gpu_type": "h100",
+          "gpus_total": 8,
+          "gpus_used": 6,
+          "cpus_total": 0,
+          "cpus_used": 0,
+          "mem_total_mib": null,
+          "mem_used_mib": null,
+          "users": [
+            "alice",
+            "bob",
+            "me"
+          ],
+          "severity": "unknown"
+        },
+        {
+          "node": "oldnode1",
+          "partition": "",
+          "state": "idle",
+          "gpu_type": "v100",
+          "gpus_total": 8,
+          "gpus_used": 0,
+          "cpus_total": 0,
+          "cpus_used": 0,
+          "mem_total_mib": null,
+          "mem_used_mib": null,
+          "users": [],
+          "severity": "unknown"
+        },
+        {
+          "node": "smallnode1",
+          "partition": "",
+          "state": "allocated",
+          "gpu_type": "h100",
+          "gpus_total": 1,
+          "gpus_used": 1,
+          "cpus_total": 0,
+          "cpus_used": 0,
+          "mem_total_mib": null,
+          "mem_used_mib": null,
+          "users": [
+            "alice"
+          ],
+          "severity": "unknown"
+        }
+      ],
+      "gpus": [],
+      "section_status": null,
+      "link": null,
+      "alerts": [],
+      "severity": "ok"
+    },
+    {
+      "name": "north-tundra",
+      "kind": "slurm",
+      "label": "Tundra (fixture)",
+      "ssh": "tundra",
+      "local": false,
+      "accounting": null,
+      "node_partitions": null,
+      "reachable": false,
+      "probed_at": "2026-12-02T10:00:00+00:00",
+      "probe_ms": null,
+      "status": null,
+      "status_note": null,
+      "error": "Permission denied (publickey)",
+      "capacity": {
+        "gpus_total": null,
+        "gpus_free": null,
+        "nodes_total": null,
+        "nodes_idle": null,
+        "jobs_running": null,
+        "jobs_pending": null,
+        "severity": "unknown"
+      },
+      "budgets": [
+        {
+          "kind": "quota",
+          "grant": "tun-2026-01",
+          "account": "tun-2026-01",
+          "used": 500.0,
+          "limit": 2000.0,
+          "pool": null,
+          "free": null,
+          "unit": "gpu-h",
+          "frac": 0.25,
+          "fairshare": null,
+          "ends": "2026-12-20",
+          "days_left": 19,
+          "grant_state": "expiring",
+          "resets": null,
+          "current": true,
+          "raw": null,
+          "note": null,
+          "probed_at": "2026-12-01T09:00:00+00:00",
+          "severity": "warn"
+        }
+      ],
+      "unlisted_accounts": [],
+      "jobs": [],
+      "nodes": [],
+      "gpus": [],
+      "section_status": null,
+      "link": null,
+      "alerts": [
+        {
+          "code": "unreachable",
+          "severity": "warn",
+          "message": "north-tundra: unreachable — Permission denied (publickey)"
+        },
+        {
+          "code": "grant_expiring",
+          "severity": "warn",
+          "message": "north-tundra: grant tun-2026-01 ends in 19d — plan renewal + migration"
+        }
+      ],
+      "severity": "warn"
+    },
+    {
+      "name": "south-tundra",
+      "kind": "slurm",
+      "label": null,
+      "ssh": "tundra-south",
+      "local": false,
+      "accounting": null,
+      "node_partitions": null,
+      "reachable": true,
+      "probed_at": "2026-12-02T10:00:00+00:00",
+      "probe_ms": null,
+      "status": null,
+      "status_note": null,
+      "error": null,
+      "capacity": {
+        "gpus_total": null,
+        "gpus_free": null,
+        "nodes_total": null,
+        "nodes_idle": null,
+        "jobs_running": null,
+        "jobs_pending": null,
+        "severity": "unknown"
+      },
+      "budgets": [
+        {
+          "kind": "pooled",
+          "grant": "tun-2026-01",
+          "account": "tun-2026-01",
+          "used": 300.0,
+          "limit": null,
+          "pool": "north-tundra",
+          "free": null,
+          "unit": "gpu-h",
+          "frac": null,
+          "fairshare": null,
+          "ends": null,
+          "days_left": null,
+          "grant_state": null,
+          "resets": null,
+          "current": true,
+          "raw": null,
+          "note": null,
+          "probed_at": "2026-12-02T10:00:00+00:00",
+          "severity": "unknown"
+        }
+      ],
+      "unlisted_accounts": [],
+      "jobs": [],
+      "nodes": [],
+      "gpus": [],
+      "section_status": null,
+      "link": null,
+      "alerts": [],
+      "severity": "ok"
+    },
+    {
+      "name": "anvil",
+      "kind": "box",
+      "label": null,
+      "ssh": "anvil",
+      "local": false,
+      "accounting": null,
+      "node_partitions": null,
+      "reachable": true,
+      "probed_at": "2026-12-02T10:00:00+00:00",
+      "probe_ms": null,
+      "status": null,
+      "status_note": null,
+      "error": null,
+      "capacity": {
+        "gpus_total": 2,
+        "gpus_free": 1,
+        "nodes_total": null,
+        "nodes_idle": null,
+        "jobs_running": null,
+        "jobs_pending": null,
+        "severity": "ok"
+      },
+      "budgets": [
+        {
+          "kind": "disk",
+          "grant": null,
+          "account": null,
+          "used": 420000000000.0,
+          "limit": 1000000000000.0,
+          "pool": null,
+          "free": 580000000000.0,
+          "unit": "bytes",
+          "frac": 0.42,
+          "fairshare": null,
+          "ends": null,
+          "days_left": null,
+          "grant_state": null,
+          "resets": null,
+          "current": false,
+          "raw": null,
+          "note": null,
+          "probed_at": "2026-12-02T10:00:00+00:00",
+          "severity": "unknown"
+        }
+      ],
+      "unlisted_accounts": [],
+      "jobs": [],
+      "nodes": [],
+      "gpus": [
+        {
+          "index": 0,
+          "name": "RTX A6000",
+          "mem_used_mib": 30000,
+          "mem_total_mib": 49140,
+          "util_pct": 97,
+          "procs": [
+            {
+              "pid": 4242,
+              "user": "alice",
+              "mem_mib": 29800,
+              "command": "",
+              "gpu_index": 0,
+              "elapsed_s": null,
+              "mine": false
+            }
+          ],
+          "severity": "unknown"
+        },
+        {
+          "index": 1,
+          "name": "RTX A6000",
+          "mem_used_mib": 12,
+          "mem_total_mib": 49140,
+          "util_pct": 0,
+          "procs": [],
+          "severity": "unknown"
+        }
+      ],
+      "section_status": null,
+      "link": null,
+      "alerts": [],
+      "severity": "ok"
+    }
+  ]
+}

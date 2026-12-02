@@ -1,0 +1,18 @@
+# Test fixture, not a real site: a cluster reached through short-lived ssh certificates, so the laptop
+# cannot keep a supervisor connected (courier mode). support.SlurmCase points slurm.CLUSTERS_DIR here.
+name: tundra
+display_name: "Tundra (fixture)"
+account_default: tun-2026-01
+login_nodes_regex: '^ln[0-9]+\.tundra\.example\.org$'
+ssh_host: tundra
+ssh_port: null
+access:
+  mode: intermittent
+  cert_hours: 10
+  headless_renew: false
+  operating_mode: courier
+quota_command: "billing"
+quota_parser: "deucalion_billing"
+wallclock_max_hours_by_qos:
+  short: 4
+  long: 72

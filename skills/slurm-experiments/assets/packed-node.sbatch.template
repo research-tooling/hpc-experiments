@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+#
+# slurm-experiments — packed whole-node array sbatch for batch {BATCH_ID}, attempt {ATTEMPT}
+# Cluster: {CLUSTER}  account: {ACCOUNT}   (node_exclusive: true — one task holds the node)
+# Generated: {GENERATED_AT}
+#
+# Placeholders (rendered by the main agent at setup.md Step 3.3). Each NAME below appears in the
+# body wrapped in braces; the names here carry none, so a find-and-replace render leaves this block inert.
+#   JOB_NAME              descriptive name
+#   ACCOUNT               from cluster YAML or user override
+#   TIME                  D-HH:MM:SS or HH:MM:SS
+#   EXCLUDE_LINE          "#SBATCH --exclude=<setup.md Step 2.3 list>" or ""
+#   PARTITION_LINE        "#SBATCH --partition=..." or ""
+#   QOS_LINE              "#SBATCH --qos=..." or ""
+#   CHDIR_LINE            "#SBATCH --chdir=..." or ""
+#   CONSTRAINT_LINE       "#SBATCH --constraint=..." or ""
+#   NODELIST_LINE         "#SBATCH --nodelist=..." or ""
+#   ARRAY_DIRECTIVE       setup.md Step 2.2's SBATCH_ARRAY_DIRECTIVE, verbatim: `0-11%4`, or
+#                         `0-11` with NO `%` when MAX is undefined (a trailing `%` is invalid)
+#   LOG_DIR               absolute log dir for %x_%A_%a.out and the per-step logs
+#   OFFLINE_ENV_LINES     offline-mode exports when the cluster's internet.compute
+#                         is false (WANDB_MODE=offline + HF_*_OFFLINE); else ""
+#   ENV_LINES             per-line `export KEY=VAL` block
+# Never preemptible (setup.md Step 2.2b): the bundle rc masks exit 78.
+#
+# Differs from the array template (`assets/array.sbatch.template`): these four placeholders,
+# `--nodes=1`, and a body that replaces the single `srun` with one `srun --exact` step per GPU:
+#   GPUS_PER_NODE         cluster YAML `gpu_types_per_node.<partition>.gpus`; fills BOTH
+#                         `--gres=gpu:` and `--ntasks` (one step per GPU, --mem=0 whole node)
+#   CPUS_PER_STEP         per-step CPU share, NOT the array template's whole-task
+#                         CPUS_PER_TASK: CPUS_PER_STEP × GPUS_PER_NODE <= cpus_per_node
+#   MEM_PER_STEP          per-step RAM cap, e.g. 100G (the job itself takes --mem=0):
+#                         MEM_PER_STEP × GPUS_PER_NODE <= gpu_types_per_node.<partition>.ram_gb.
+#                         Over it, the later --exact steps block waiting for memory and the pack
+#                         serializes into the walltime instead of failing.
+#   TASK_BUNDLES_BLOCK    one bash array per array index — the command block:
+#                             TASK_COMMANDS_0=( '<root>/.venv/bin/python <abs script> ...' ... )
+#                             TASK_COMMANDS_1=( '<root>/.venv/bin/python <abs script> ...' ... )
+#                         (env_strategy: uv — never `uv run`, SKILL.md Invariant 9)
+#                         Bundle i is manifest entry i's own cells — its `swept_values` list —
+#                         so the (taskid → entry) mapping still holds, and the manifest stays
+#                         the source of truth for it. Single-quoted: a co-located entry carries
+#                         $!/$pN/$rc, which double quotes expand at definition time — so commands
+#                         contain no single quote. A ragged last bundle is simply shorter.
+#
+#SBATCH --job-name={JOB_NAME}
+#SBATCH --account={ACCOUNT}
+#SBATCH --time={TIME}
+#SBATCH --nodes=1
+#SBATCH --gres=gpu:{GPUS_PER_NODE}
+#SBATCH --ntasks={GPUS_PER_NODE}
+#SBATCH --cpus-per-task={CPUS_PER_STEP}
+#SBATCH --mem=0
+#SBATCH --array={ARRAY_DIRECTIVE}
+#SBATCH --output={LOG_DIR}/%x_%A_%a.out
+#SBATCH --error={LOG_DIR}/%x_%A_%a.err
+#SBATCH --no-requeue
+{EXCLUDE_LINE}
+{PARTITION_LINE}
+{QOS_LINE}
+{CHDIR_LINE}
+{CONSTRAINT_LINE}
+{NODELIST_LINE}
+
+set -euo pipefail
+
+# Offline mode — rendered only when the cluster's internet.compute is false; else
+# empty. Forces wandb/HF offline so air-gapped compute nodes never hang on a network call.
+{OFFLINE_ENV_LINES}
+
+# JAX guard (harmless for non-JAX runs): cpu MUST stay listed — host callbacks need a CPU
+# device, cuda alone crashes them; cuda first keeps GPU the default. Dead-GPU CPU-fallback
+# is caught by crash.md's `timeout` row.
+export JAX_PLATFORMS=cuda,cpu
+
+# Env (XLA/JAX co-location knobs, deterministic flags, etc.)
+{ENV_LINES}
+
+# One bundle per array task. The position in this list corresponds to
+# the experiment's slurm_array_taskid. The manifest is the source of truth
+# for the (taskid → experiment) mapping.
+{TASK_BUNDLES_BLOCK}
+
+name="TASK_COMMANDS_${SLURM_ARRAY_TASK_ID}[@]"
+CMDS=("${!name}")
+if [ ${#CMDS[@]} -eq 0 ]; then
+  # No TASK_COMMANDS_<this id> in the bundle block above. Without this exit the task would end 0
+  # and sacct would record COMPLETED (bash >= 4.4 expands an unset array to empty even under
+  # `set -u`) — the same false success the wait loop below exists to prevent.
+  msg="[task $SLURM_ARRAY_TASK_ID] no command bundle for this task id — check TASK_COMMANDS_${SLURM_ARRAY_TASK_ID}"
+  echo "$msg"; echo "$msg" >&2
+  exit 1
+fi
+echo "[task $SLURM_ARRAY_TASK_ID] node=$(hostname) gpus=$CUDA_VISIBLE_DEVICES steps=${#CMDS[@]} pid=$$ start=$(date -Iseconds)"
+
+declare -a PIDS=() LOGS=()
+for i in "${!CMDS[@]}"; do
+  # never add --overlap here — steps share GRES, all land on GPU 0 while the siblings idle;
+  # the mass-OOM masquerades as a code-level memory regression (triage: crash.md `oom`).
+  # Never nest an srun inside a bundle command either — these sub-steps ARE the steps.
+  LOGS[$i]="{LOG_DIR}/${SLURM_JOB_NAME}_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}_step${i}.log"
+  echo "[task $SLURM_ARRAY_TASK_ID step $i] CMD: ${CMDS[$i]}"
+  srun --exact --ntasks=1 --nodes=1 --gres=gpu:1 --cpus-per-task={CPUS_PER_STEP} --mem={MEM_PER_STEP} \
+       bash -c "${CMDS[$i]}" \
+       > "${LOGS[$i]}" 2>&1 &
+  PIDS[$i]=$!
+done
+
+# Propagate the sub-steps' exit codes — never end on a bare `wait` (it returns 0 even when
+# every step crashed, and SLURM then records COMPLETED, a false success the manifest trusts).
+# A failed step's tail goes to BOTH streams: the tick greps only this task's .out, the laptop's
+# crash excerpt reads only its .err, and the per-step redirect above hides the log from each.
+# Written through the inherited fds, never `tee /dev/stderr`: a re-opened stderr truncates the
+# .err, and with `-a` the batch step's own later writes overwrite what it appended.
+# `|| echo` keeps a missing log from aborting under `set -e`. 25 lines, not more: the tick
+# classifies from a 30-line .out tail, which must still hold the FAILED header.
+rc=0
+for i in "${!CMDS[@]}"; do
+  wait "${PIDS[$i]}" && continue
+  rc=1
+  msg="$( echo "[task $SLURM_ARRAY_TASK_ID step $i] FAILED — tail of ${LOGS[$i]}:"
+          tail -n 25 "${LOGS[$i]}" 2>/dev/null || echo "(no step log)" )"
+  printf '%s\n' "$msg"; printf '%s\n' "$msg" >&2
+done
+
+echo "[task $SLURM_ARRAY_TASK_ID] end=$(date -Iseconds) rc=$rc"
+exit $rc

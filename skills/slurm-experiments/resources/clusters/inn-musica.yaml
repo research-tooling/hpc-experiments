@@ -1,0 +1,283 @@
+# MUSICA Innsbruck (inn-musica, Austrian Scientific Computing, ASC): public recipe for the
+# slurm-experiments skill.
+# Source: https://docs.asc.ac.at/musica_test/projects.html (the ASC documentation; the notes below
+# cite its pages on queues, node configuration, Slurm modes, storage and the project lifecycle).
+#
+# Before the first launch: replace YOUR-PROJECT with your SLURM account (p followed by your project
+# number; `sshare -A YOUR-PROJECT` shows it), YOUR-START-DATE (in quota_command) with your project's
+# start date, fill allocation_tokens with your project's token pool, and define the ssh alias named
+# in ssh_host. `# [user]` marks a key tied to your own account, grant or ssh setup; `# [our-default]`
+# marks a default this skill chose, not a site limit (resources/cluster-variants.md).
+#
+# MUSICA is three INDEPENDENT SLURM clusters (vie-musica, inn-musica, lnz-musica), each with its own
+# controller, accounting and storage. `sinfo -M all` shows only the local one, so never pass -M.
+# The file name = ClusterName = the ssh alias. The three recipes share one layout and differ only in
+# the site facts (nodes, QOS-wide GPU caps, storage commands, B200).
+#
+# Detection on a login node, in order: $SLURM_CLUSTER_NAME == "inn-musica" (set inside jobs, empty on
+# the login shell), then `hostname -f` or `hostname` against login_nodes_regex. The short hostname is
+# login0N on all three sites, so the regex is anchored on the FQDN and the short name never matches.
+# No detect_* keys: the three sites share their filesystem layout.
+#
+# ACCESS IS CERTIFICATE-GATED (access: and notes AUTH), so the skill runs here in Courier Mode.
+
+name: inn-musica
+display_name: "MUSICA Innsbruck (ASC, Austria)"
+
+# [user]
+account_default: YOUR-PROJECT
+account_alternatives: []
+
+# GPU work: partition zen4_0768_h100x4 under the QOS of the same name. Each QOS maps 1:1 to the
+# partition of the same name; dev_X uses partition X. The QOS your project may use, and its default,
+# are listed on its ASC project page, not in SLURM; the lists below are the ones a MUSICA GPU project
+# showed. The default QOS is the CPU one (zen4_0768), so a GPU job MUST pass --partition and --qos
+# explicitly: the pair below does. sacctmgr lists further QOS (fast_*, long_*, idle_* and
+# site-internal ones); leave them out.
+partition_default: zen4_0768_h100x4
+partition_alternatives: [zen4_0768]
+
+qos_default: zen4_0768_h100x4
+qos_alternatives: [zen4_0768, dev_zen4_0768_h100x4, dev_zen4_0768]
+
+default_exclude: ""
+# [user]
+default_chdir: null                # the per-project remote_project_root under $DATA sets the workdir (notes FILESYSTEM)
+
+# [user] A directory with pre-staged datasets under $DATA, if your projects use one.
+dataset_dir: null
+
+login_nodes_regex: '^login[0-9]+\.musica\.inn\.asc'
+
+# Define this alias in ~/.ssh/config: HostName musica.inn.asc.ac.at, your User, the IdentityFile the
+# certificate is issued for and its CertificateFile (notes AUTH). One certificate covers all three
+# sites. Use the alias: it carries user, key and certificate.
+# [user]
+ssh_host: inn-musica
+ssh_port: 22
+
+# Both online. Compute nodes have IPv4 only (notes ENV).
+internet:
+  login: true
+  compute: true
+
+# Certificate-gated INTERMITTENT access: an ssh user certificate valid about 16 h, issued by an
+# ACOnet + 2FA web login with no headless renewal, leaves the launch machine unable to reach the
+# cluster between renewals, so a resident supervisor is wrong here. operating_mode: courier routes
+# Launch to Courier Mode and makes `rx.py start`/`resume` refuse. Runbook: resources/alternate-modes.md.
+access:
+  mode: intermittent          # cert-gated; not continuously reachable
+  cert_hours: 16              # certificate lifetime
+  headless_renew: false       # renewal is a manual web login (notes AUTH)
+  # [user]
+  operating_mode: courier     # machine-read: routes Launch to Courier Mode; blocks start/resume
+
+# Production QOS MaxWall 3 d; dev QOS 10 min (MaxTRESPU node=2).
+wallclock_max_hours: 72
+wallclock_max_hours_by_qos:
+  zen4_0768_h100x4: 72
+  zen4_0768: 72
+  dev_zen4_0768_h100x4: 0.1667      # 10 min, MaxTRESPU node=2
+  dev_zen4_0768: 0.1667
+# [our-default]
+wallclock_default_hours: 4
+
+# 22 CPUs per GPU and 25% of node memory per GPU are what Slurm "comfort mode" sets for a partial
+# GPU node (notes COMFORT MODE); 187G is just under 25% of RealMemory 770000 MB (192500 MB).
+# [our-default]
+cpus_per_task_default: 22
+# [our-default] No effect on GPU partitions in comfort mode (the submit filter ignores --mem);
+# under `#ASC --vanilla` it is expected to apply (unverified).
+mem_default: "187G"
+
+# [our-default]
+soft_concurrent_gpu_max: null       # professionally administered: never self-throttle; the QOS-wide GrpTRES gres/gpu=300 (all users) is the site's brake
+
+# No QOS sets MaxSubmitPU (`sacctmgr show qos format=Name,MaxSubmitPU`). A per-association cap was
+# not visible; check yours with `sacctmgr show assoc user=$USER format=Account,MaxSubmit`.
+max_submit_jobs: null
+
+# Quota gate: SLURM-side usage via sreport, parsed by lib.sh::musica_sreport_billing (the generic
+# sreport_billing with the MUSICA_SREPORT_OK marker). The TRES is gres/gpu, not billing (notes
+# BILLING / QUOTA). `start=` must be your project's start date, so the whole project is counted.
+# [user]
+quota_command: "sreport -nP cluster AccountUtilizationByUser -T gres/gpu -t Hours account={account} start=YOUR-START-DATE end=now format=Account,Login,Used && echo MUSICA_SREPORT_OK"
+quota_command_shell: true
+quota_parser: "musica_sreport_billing"
+quota_unit: "tokens"
+
+# The project's token pool, shared by all three sites: write the same number in all three recipes.
+# Every site's gate uses the full pool as its limit (notes BILLING / QUOTA).
+# [user]
+allocation_tokens:
+  YOUR-PROJECT: null                # your grant's limit
+
+# Tokens per sreport gres/gpu hour (core_hours_per_unit is the generic key name). Step 2.4 reads the
+# block as B = threads x per_thread + memGB x per_gb + gpus x per_gpu per task-hour, which feeds
+# billing_units_per_task_hour and the tick's quota gate. The gate counts gres/gpu hours, so B must
+# be GPUs x 1.0: form max takes MAX(0, 0, gpus x 1.0) x 1.0, which equals the sum form with the CPU
+# and memory weights at 0. per_gpu 1.0 is documented for a full H100 node, observed for a
+# comfort-mode H100 gpu:1 job, and assumed otherwise (notes BILLING / QUOTA).
+billing:
+  form: max
+  per_thread: 0.0
+  per_gb: 0.0
+  per_gpu: 1.0
+  core_hours_per_unit: 1.0
+
+# No uv on the site (only /usr/bin/python3 and git). The login node has internet: install the static
+# uv binary to ~/.local/bin/uv at first project setup (notes ENV). Call the venv's interpreter by
+# absolute path, never `uv run` (Invariant 9). The login node is x86_64; the compute nodes are AMD
+# EPYC zen4 / zen5 (ASC docs, musica_queues).
+env_strategy: uv
+
+# nodes = partition size; cpus_per_node/ram_gb = per-node budget for packing (setup.md 2.2b).
+# H100 nodes: 176 physical / 352 virtual CPUs usable by Slurm, 4 vCPUs per NUMA node reserved for
+# WEKA (ASC docs, node_config); sinfo reports 384 (hyperthreads including the reserved ones).
+gpu_types_per_node:
+  zen4_0768_h100x4: {gpus: 4, model: H100, vram_gb: null, owner: shared, nodes: 79, cpus_per_node: 352, ram_gb: 770, note: "2x EPYC 9654 (ASC docs, musica_queues); GRES gpu:h100:4, feature h100; sinfo CPUs 384, RealMemory 770000M; QOS-wide GrpTRES gres/gpu=300 (dev: 20); vram_gb not read"}
+
+constraint_aliases: {}             # the GPU type is fixed by the partition (feature h100; B200 exists on vie-musica only)
+
+# [user]
+account_to_partition_hint:
+  YOUR-PROJECT: zen4_0768_h100x4
+
+notes: |
+  SITE CHOICE: "MUSICA" names a family, not a cluster. Pick the site from the hardware asked for
+  (B200 exists only on vie-musica). H100 is the default; B200 only when the user asks for it (its
+  nodes belong to another group and are only partly available). When several sites fit, prefer the one where your project's disk
+  quota is largest, unless its sinfo shows no idle or allocated nodes in the partition and another
+  site's does; state why in the plan. Do not read a projects.json cache hit (keyed per local root)
+  as settling a new MUSICA request. Every sweep: compute the disk gate's `need` (setup.md Step 3.6)
+  at site choice and read each candidate site's $DATA mmlsquota line together with its sinfo line,
+  yourself in a live certificate window (alternate-modes.md, Courier Mode), else ask for both in one
+  paste. A site that fails the gate does not fit. A site the user named that does not fit: switch to
+  one that does and state why in the plan (the H100 node type and the token pool are the same on all
+  three). Ask only when no site fits, or when the cells read input data, or write to a user-set
+  output path, kept only on the named site. A switch after site choice reruns setup.md Steps 1.2-3.6
+  against the new site, its projects.json entry included, before the plan. Before assigning cells to
+  a site, read `sinfo -h -s -p <partition>` there and leave out a site with no allocated or idle
+  nodes.
+
+  AUTH (certificate): an ssh user certificate from step-ca, valid about 16 h, issued by an ACOnet +
+  2FA web login. Renew with `step ssh certificate --context asc --console --no-password --insecure
+  YOUR-USER <key file>`: it prints a URL, the user logs in on any device, and it writes the key and
+  its -cert.pub. Between renewals every BatchMode call fails fast with "Permission denied
+  (publickey)": a lapsed certificate, not a broken key. One certificate covers all three sites.
+  Courier Mode: one tick per certificate window; SLURM runs the jobs between windows.
+
+  QOS / PARTITIONS: the list a MUSICA GPU project showed on its ASC project page: zen4_0768 (default), zen4_0768_h100x4, dev_zen4_0768, dev_zen4_0768_h100x4.
+  QOS X runs on partition X; dev_X runs on partition X. zen4_0768 is CPU-only (2x EPYC 9654,
+  45 nodes, sinfo 384 vCPU, 770000 MB; 190 physical / 380 virtual CPUs usable by Slurm per
+  ASC docs, node_config); use it for the env build job. zen4_0768_h100x4: 79 nodes, 4x H100.
+  Production QOS MaxWall 3 d. Dev QOS MaxWall 10 min with MaxTRESPU node=2: a smoke
+  lane only. QOS-wide GrpTRES (all users together): h100 gres/gpu=300, dev h100 gres/gpu=20. Pending reason QOSGrpGRES means the
+  site cap is full, not a fault. When the project's token budget runs out, jobs drop to the
+  low-priority idle queue (idle_* QOS, 1 d MaxWall; ASC docs, project_lifecycle). PreemptMode=OFF on
+  all partitions: a job that has started is not preempted.
+
+  COMFORT MODE (ASC docs, slurm_modes): Slurm "comfort mode" is the site default. ASC sets: full GPU
+  node (`-N X --gres=gpu:4`): 4 tasks, 22 CPUs per task, exclusive, all memory; partial GPU node
+  (`--gres=gpu:1..3`): 22 CPUs per task, shared, memory = GPU count x 25%. `#ASC --vanilla` as the
+  line right after the shebang switches to standard Slurm behavior (ASC still checks values).
+  assets/array.sbatch.template has no `#ASC` line (line 2 is a plain comment) and requests
+  `--ntasks=1 --cpus-per-task --mem --gres=gpu:1`, so it runs in comfort mode. What
+  `sbatch --test-only` and sacct show:
+  - H100: the template shape (`--gres=gpu:1 --cpus-per-task=22 --mem=187G`, no `#ASC` line) is
+    accepted. The ASC submit filter prints "Memory: A specific memory setting was requested but gpu
+    partitions only support full node/half node memory via gpu count", ignores --mem, and sets
+    ntasks=1, cpus-per-task=22, threads-per-core=1. The job gets 44 logical CPUs (so billing, a CPU
+    count, is about 44x GPU-hours). With `#ASC --vanilla` the same job gets exactly 22 processors.
+  - mem_default has no effect in comfort mode on GPU partitions; under --vanilla it is expected to
+    apply (unverified).
+  - Host OOM in comfort mode: memory = GPUs x 25% of node RAM, so a retry that only raises --mem
+    gets the same memory and fails again. Fix with `#ASC --vanilla` + `--mem` (unverified) or with
+    more GPUs.
+  - CPU partition zen4_0768: a job smaller than a whole CPU node must set --mem, else sbatch rejects
+    it ("Mem flag not set for partial node allocation"; the message points to `#ASC --vanilla`).
+    With --mem=4G --cpus-per-task=2 the filter printed "shared partial cpu node", set
+    cpus-per-task=1 and threads-per-core=1, and sacct showed AllocCPUS=2 (1 core, 2 hyperthreads).
+    The env-build template (sbatch-templates.md: --cpus-per-task=2 --mem=8G) sets --mem, so it is
+    expected to pass.
+  One run per GPU; no whole-node packing is configured (node_exclusive omitted == false)
+  because `gpu:1` is a shared partial node.
+
+  BILLING / QUOTA: the budget is "tokens", shown on the ASC project page: one pool per project,
+  shared by vie-, inn- and lnz-musica. Rate (ASC docs,
+  https://docs.asc.ac.at/musica_test/projects.html): 4 tokens buy all four H100 of a GPU node for an
+  hour, so 1 token per H100 GPU-hour for a full node; one token buys slightly more than one hour of a
+  full CPU node. Tokens cover core-hours, GPU-hours and memory. A comfort-mode `--gres=gpu:1` H100
+  job (22 cpus-per-task, 44 CPUs allocated, memory 25% of the node) was observed to cost 1 token per
+  GPU-hour on the project page, which fits both a per-GPU-hour rate and tokens following the
+  gres/np_* TRES (a 1-GPU H100 job carries gres/np_zen4_0768_h100x4=25). Not measured: gpu:2-3 jobs,
+  `#ASC --vanilla` jobs with more than 25% of node memory, and the B200 rate, which is not
+  documented. ASC test projects get a fixed token pool for 90 days and are not billed (ASC docs,
+  projects.html); tokens are still counted on the project page.
+  SLURM sets no GrpTRESMins; the gate sums sreport gres/gpu hours for your account on THIS site
+  only. The billing TRES is a CPU count here (no partition sets TRESBillingWeights), so the gate
+  does not use it. CPU-only jobs cost tokens (ASC docs) but the gate does not count them. The per-site
+  gate undercounts the shared pool (usage on the other two sites is invisible here) and its limit is
+  the full pool on every site. The ASC project page is the authoritative remaining balance: read it
+  before a launch and treat the gate's remaining as an upper bound.
+  Pool rule: ask the user once per launch for the project page's used tokens (in a calibration-first
+  launch, in the post-calibration paste; the plan's pool row uses the sreport sum until then). The
+  plan's Cost row shows the sweep's share of both the site gate's remaining and the pool's (pool -
+  page used), in percent. The estimate checked is the summed cost of every MUSICA shard in this
+  launch plus MUSICA sweeps still running; the lower remaining decides, and above it needs the
+  user's `override-quota`. Page value not given: pool used = the sum of the three sites'
+  `quota_command` gres/gpu hours (one read per site) plus the committed hours (unfinished cells x
+  requested GPU-h) of MUSICA sweeps still running; the estimate then leaves those sweeps out, so they
+  count once, and the row says `pool: sreport sum, page not read`. MUSICA sweeps still running: in a
+  live certificate window, each site's squeue (unfinished jobs x requested GPU-h); else the local
+  courier mirrors (`experiments/slurm-sweeps/*/pointer.json` naming a MUSICA cluster), since
+  `rx.py registry` never lists courier sweeps. An input here that cannot be read makes the Quota
+  verdict `unknown` (setup.md Step 3.6).
+  Rate calibration: a full-node H100 sweep and a comfort-mode gpu:1 H100 sweep need no calibration
+  cell for the rate. gpu:2-3 H100 jobs, `#ASC --vanilla` jobs with more than 25% of node memory and
+  B200 jobs do: until a measured rate for them is recorded here, every such sweep starts with the
+  setup.md Step 2.1 calibration cell alone. That cell is mandatory, not offered, even when the
+  throughput ledger has a usable row, because it measures the token rate. It runs at least 1 GPU-h
+  (its `--time` and step limit sized for that), so the token delta is at least one display unit on
+  the page. One plan gate approves both stages. The user reads the token delta in the project page's
+  usage statistics, compares it with that cell's sreport GPU-h, and pastes it with the page's used
+  tokens. A delta not posted yet, 0, or below the page's display resolution is no measurement: the
+  remaining cells stay held and the rate stays assumed. A measured delta releases the remaining
+  cells without a second plan gate, unless the measured rate or the page-used value changes the
+  Quota verdict. Record a measured rate in this file (billing, BILLING / QUOTA).
+
+  ENV: no system uv and no `module` function in non-login bash; /usr/bin/python3 (3.12, with pyyaml)
+  and git exist, as do flock and rsync; cvmfs carries software.eessi.io and software.asc.ac.at. The
+  Step 1.6b env build job uses partition and QOS `zen4_0768`, not the GPU partition_default. Set
+  UV_CACHE_DIR=$DATA/.cache/uv and UV_PYTHON_INSTALL_DIR=$DATA/.local/share/uv/python so the small
+  $HOME does not fill. Check for ~/.local/bin/uv on the site first; only a missing uv gets a one-liner
+  the user runs that unpacks the static uv release binary into ~/.local/bin (UV_NO_MODIFY_PATH=1 if
+  the installer script is used); an agent call never pipes a fetched script to a shell. The env
+  build's cost is negligible (2 CPUs for at most 45 min: under 1 token even if billed as a full CPU
+  node), so a resubmit after FAILED/TIMEOUT/CANCELLED needs no new ask (setup.md Step 3.8).
+  Compute nodes reach the internet, so the env build may run inside the job. IPv4 only: compute
+  nodes have no IPv6 route (link-local only); `curl -4` reaches pypi, GitHub and the like. uv's
+  behavior on IPv4-only nodes is untested.
+  On Innsbruck, plain curl (IPv6 tried first) was slow: requests to pypi took up to about 9 s and a
+  10 s timeout could fail. [our-default] `export UV_HTTP_TIMEOUT=120` in the inn-musica env build.
+  The cause is unknown (slow DNS or a slow IPv6 failure are hypotheses).
+
+  FILESYSTEM (per site, not shared across sites): $HOME = /home/YOUR-USER,
+  $DATA = /data/fs<project number>/YOUR-USER, $SCRATCH = /scratch/fs<project number>/YOUR-USER.
+  remote_project_root and log_dir live under $DATA, never $HOME. Quotas differ per site and per
+  project and are strictly enforced (ASC docs, storage). Read them with
+  `mmlsquota --block-size auto -j YOUR-USER home` (home),
+  `mmlsquota --block-size auto -j fs<project number> data` (data) and
+  `df -h /scratch/fs<project number>` (scratch). `df` on home or data shows the whole filesystem,
+  not the fileset quota; read headroom with mmlsquota. The home file limit mmlsquota reports can be
+  lower than the ASC docs state; mmlsquota is what is enforced. Before every sweep: the setup.md
+  Step 3.6 disk gate against the mmlsquota free space, minus the env and cache growth still to come
+  (a pending env build or `uv sync`).
+  Scratch is not backed up and may be cleared (ASC docs, storage). Node-local /local is NVMe (about
+  7 TB on GPU nodes, about 2 TB on CPU nodes) and is lost on reboot. /tmp and /dev/shm are RAM (up to
+  half the node memory) and are deleted at job end. $DATA is tiered: unused files move to HDD, so the
+  first read of old files can be slow.
+
+  SELFTEST: the first selftest.sh run needs --accept-cost. Its cost is negligible (CPU-only, under a
+  minute): report its PASS lines.
+  The quota gate counts this site only (see BILLING / QUOTA).

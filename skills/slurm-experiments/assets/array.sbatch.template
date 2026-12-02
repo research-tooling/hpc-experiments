@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+#
+# slurm-experiments — array sbatch for batch {BATCH_ID}, attempt {ATTEMPT}
+# Cluster: {CLUSTER}  account: {ACCOUNT}
+# Generated: {GENERATED_AT}
+#
+# Placeholders (rendered by the main agent at setup.md Step 3.3). Each NAME below appears in the
+# body wrapped in braces; the names here carry none, so a find-and-replace render leaves this block inert.
+#   JOB_NAME              descriptive name
+#   ACCOUNT               from cluster YAML or user override
+#   TIME                  D-HH:MM:SS or HH:MM:SS
+#   GRES                  e.g., gpu:1
+#   CPUS_PER_TASK         from cluster YAML `cpus_per_task_default` (benchmarked plateau; override up only if CPU-bound)
+#   MEM                   e.g., 32G
+#   EXCLUDE_LINE          "#SBATCH --exclude=<setup.md Step 2.3 list>" or ""
+#   PARTITION_LINE        "#SBATCH --partition=..." or ""
+#   QOS_LINE              "#SBATCH --qos=..." or ""
+#   CHDIR_LINE            "#SBATCH --chdir=..." or ""
+#   CONSTRAINT_LINE       "#SBATCH --constraint=..." or ""
+#   NODELIST_LINE         "#SBATCH --nodelist=..." or ""
+#   REQUEUE_LINE          "#SBATCH --no-requeue" (default); preemptible: true → "#SBATCH --requeue" + "#SBATCH --open-mode=append"
+#   ARRAY_DIRECTIVE       setup.md Step 2.2's SBATCH_ARRAY_DIRECTIVE, verbatim: `0-11%4`, or
+#                         `0-11` with NO `%` when MAX is undefined (a trailing `%` is invalid)
+#   LOG_DIR               absolute log dir for %x_%A_%a.out paths
+#   OFFLINE_ENV_LINES     offline-mode exports when the cluster's internet.compute
+#                         is false (WANDB_MODE=offline + HF_*_OFFLINE); else ""
+#   ENV_LINES             per-line `export KEY=VAL` block
+#   TASK_COMMANDS_BLOCK   TASK_COMMANDS=( '<root>/.venv/bin/python <abs script> ...' ... )
+#                         (env_strategy: uv — never `uv run`, SKILL.md Invariant 9)
+#                         Single-quoted: a co-located entry carries $!/$pN/$rc, which double
+#                         quotes expand at definition time — so commands contain no single quote.
+#
+#SBATCH --job-name={JOB_NAME}
+#SBATCH --account={ACCOUNT}
+#SBATCH --time={TIME}
+#SBATCH --gres={GRES}
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task={CPUS_PER_TASK}
+#SBATCH --mem={MEM}
+#SBATCH --array={ARRAY_DIRECTIVE}
+#SBATCH --output={LOG_DIR}/%x_%A_%a.out
+#SBATCH --error={LOG_DIR}/%x_%A_%a.err
+{REQUEUE_LINE}
+{EXCLUDE_LINE}
+{PARTITION_LINE}
+{QOS_LINE}
+{CHDIR_LINE}
+{CONSTRAINT_LINE}
+{NODELIST_LINE}
+
+set -euo pipefail
+
+# Offline mode — rendered only when the cluster's internet.compute is false; else
+# empty. Forces wandb/HF offline so air-gapped compute nodes never hang on a network call.
+{OFFLINE_ENV_LINES}
+
+# JAX guard (harmless for non-JAX runs): cpu MUST stay listed — host callbacks need a CPU
+# device, cuda alone crashes them; cuda first keeps GPU the default. Dead-GPU CPU-fallback
+# is caught by crash.md's `timeout` row.
+export JAX_PLATFORMS=cuda,cpu
+
+# Env (XLA/JAX co-location knobs, deterministic flags, etc.)
+{ENV_LINES}
+
+# One command per array task. The position in this list corresponds to
+# the experiment's slurm_array_taskid. The manifest is the source of truth
+# for the (taskid → experiment) mapping.
+{TASK_COMMANDS_BLOCK}
+
+CMD="${TASK_COMMANDS[$SLURM_ARRAY_TASK_ID]}"
+echo "[task $SLURM_ARRAY_TASK_ID] node=$(hostname) gpu=$CUDA_VISIBLE_DEVICES pid=$$ start=$(date -Iseconds) restart=${SLURM_RESTART_COUNT:-0}"
+echo "[task $SLURM_ARRAY_TASK_ID] CMD: $CMD"
+
+# srun inside sbatch with the same gres pin keeps SLURM's accounting clean.
+srun --gres={GRES} --ntasks=1 --nodes=1 bash -c "$CMD"
+
+echo "[task $SLURM_ARRAY_TASK_ID] end=$(date -Iseconds)"
